@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aero-Neural BCI Simulator</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;700&family=Rajdhani:wght@400;600;700&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+:root{
+  --bg:#07090d;--panel:#0b0f18;--border:#1a2535;
+  --cyan:#00d4ff;--green:#00ff88;--red:#ff3355;--yellow:#ffcc00;--orange:#ff8800;
+  --text:#8ab4d4;--dim:#2a3d55;--white:#e8f4ff;
+}
+body{background:var(--bg);color:var(--text);font-family:'JetBrains Mono',monospace;height:100vh;overflow:hidden;display:flex;flex-direction:column;}
+/* Header */
+.hdr{height:44px;background:rgba(11,15,24,0.95);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 16px;gap:12px;flex-shrink:0;}
+.hdr-title{font-family:'Rajdhani',sans-serif;font-size:1rem;font-weight:700;color:var(--white);letter-spacing:.1em;text-transform:uppercase;}
+.hdr-badge{font-size:.6rem;padding:2px 7px;border-radius:2px;letter-spacing:.08em;}
+.badge-live{background:rgba(0,255,136,.12);border:1px solid rgba(0,255,136,.3);color:var(--green);}
+.badge-armed{background:rgba(255,51,85,.12);border:1px solid rgba(255,51,85,.3);color:var(--red);display:none;}
+.badge-armed.show{display:inline;}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:14px;font-size:.65rem;}
+.hdr-stat{color:var(--dim);}
+.hdr-stat span{color:var(--cyan);}
+/* Layout */
+.workspace{flex:1;display:grid;grid-template-columns:300px 1fr 260px;gap:0;overflow:hidden;background:var(--border);}
+.col{display:flex;flex-direction:column;gap:1px;background:var(--border);overflow:hidden;}
+/* Panels */
+.pnl{background:var(--panel);padding:12px 14px;overflow:hidden;position:relative;}
+.pnl-hd{font-family:'Rajdhani',sans-serif;font-size:.65rem;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--cyan);margin-bottom:10px;display:flex;align-items:center;gap:8px;}
+.pnl-hd::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(0,212,255,.3),transparent);}
+/* EEG wave */
+#eeg-canvas{width:100%;display:block;border-radius:3px;background:rgba(0,0,0,.4);}
+/* Electrode grid */
+.elec-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;}
+.elec{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:4px;padding:7px 9px;position:relative;overflow:hidden;transition:border-color .2s;}
+.elec.hot{border-color:rgba(0,212,255,.5);}
+.elec-name{font-family:'Rajdhani',sans-serif;font-weight:700;font-size:.85rem;color:var(--white);}
+.elec-val{font-size:.72rem;color:var(--cyan);margin-top:1px;}
+.elec-imp{font-size:.58rem;color:var(--dim);margin-top:2px;}
+.elec-glow{position:absolute;bottom:0;left:0;height:2px;background:var(--cyan);transition:width .1s;}
+/* Z-score */
+.zscore-display{background:rgba(0,0,0,.5);border:1px solid var(--border);border-radius:4px;padding:10px;margin-bottom:10px;}
+.zs-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px;}
+.zs-label{font-size:.58rem;color:var(--dim);letter-spacing:.1em;}
+.zs-val{font-family:'Rajdhani',sans-serif;font-size:2.4rem;font-weight:700;line-height:1;transition:color .15s;}
+.zs-val.normal{color:var(--cyan);}
+.zs-val.warn{color:var(--yellow);}
+.zs-val.trig{color:var(--red);text-shadow:0 0 20px var(--red);}
+.zs-track{height:8px;background:rgba(255,255,255,.05);border-radius:4px;overflow:hidden;position:relative;}
+.zs-fill{height:100%;border-radius:4px;transition:width .1s,background .15s;}
+.zs-threshold{position:absolute;top:0;width:2px;height:100%;background:rgba(255,51,85,.7);}
+/* Blink window */
+.blink-window{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:4px;padding:8px 10px;}
+.bw-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;}
+.bw-label{font-size:.58rem;color:var(--dim);letter-spacing:.08em;}
+.bw-timer{font-family:'Rajdhani',sans-serif;font-size:.9rem;color:var(--yellow);}
+.bw-dots{display:flex;gap:6px;}
+.bd{width:32px;height:32px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:.65rem;color:var(--dim);transition:all .2s;position:relative;}
+.bd.active{border-color:var(--red);background:rgba(255,51,85,.15);color:var(--red);box-shadow:0 0 12px rgba(255,51,85,.4);}
+.bd.pending{border-color:var(--yellow);color:var(--yellow);animation:bdpulse .6s infinite alternate;}
+@keyframes bdpulse{from{opacity:.6}to{opacity:1}}
+.bw-progress{margin-top:8px;height:4px;background:rgba(255,255,255,.06);border-radius:2px;overflow:hidden;}
+.bwp-fill{height:100%;background:linear-gradient(90deg,var(--yellow),var(--orange));border-radius:2px;transition:width .1s;width:0%;}
+/* FSM */
+.fsm-list{display:flex;flex-direction:column;gap:5px;}
+.fsm-item{display:flex;align-items:center;gap:9px;padding:7px 10px;border:1px solid var(--border);border-radius:4px;transition:all .25s;cursor:default;}
+.fsm-item.active{border-color:var(--cyan);background:rgba(0,212,255,.07);}
+.fsm-item.active .fi-dot{background:var(--cyan);box-shadow:0 0 8px var(--cyan);}
+.fi-dot{width:7px;height:7px;border-radius:50%;background:var(--dim);transition:all .25s;}
+.fi-bc{font-size:.65rem;color:var(--yellow);min-width:22px;}
+.fi-cmd{font-family:'Rajdhani',sans-serif;font-weight:600;font-size:.82rem;color:var(--white);}
+.fi-action{font-size:.58rem;color:var(--dim);margin-left:auto;}
+/* DRONE CANVAS — center */
+#drone-canvas{width:100%;height:100%;display:block;}
+.drone-wrap{flex:1;position:relative;overflow:hidden;}
+.drone-hud{position:absolute;top:10px;left:12px;font-size:.62rem;color:rgba(0,212,255,.7);pointer-events:none;line-height:1.8;}
+.drone-hud-r{position:absolute;top:10px;right:12px;text-align:right;font-size:.62rem;color:rgba(0,212,255,.7);pointer-events:none;line-height:1.8;}
+.drone-cmd-banner{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.7);border:1px solid var(--cyan);border-radius:4px;padding:6px 18px;font-family:'Rajdhani',sans-serif;font-size:.85rem;color:var(--cyan);letter-spacing:.1em;text-align:center;transition:opacity .4s;white-space:nowrap;}
+/* Bottom EEG strip */
+.eeg-strip{height:110px;flex-shrink:0;position:relative;}
+/* Right panel */
+.metric{background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:4px;padding:9px 11px;margin-bottom:8px;}
+.metric-label{font-size:.56rem;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-bottom:4px;}
+.metric-val{font-family:'Rajdhani',sans-serif;font-size:1.7rem;font-weight:700;color:var(--white);line-height:1;}
+.metric-val span{font-size:.65rem;color:var(--dim);}
+.metric-bar{margin-top:6px;height:5px;background:rgba(255,255,255,.06);border-radius:3px;overflow:hidden;}
+.mb-fill{height:100%;border-radius:3px;transition:width .3s;}
+/* Rotors */
+.rotor-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px;}
+.rotor{background:rgba(0,0,0,.4);border:1px solid var(--border);border-radius:4px;padding:8px;text-align:center;transition:border-color .3s;}
+.rotor.spin{border-color:rgba(0,212,255,.25);}
+.rot-label{font-size:.56rem;color:var(--dim);display:block;}
+.rot-icon{font-size:1.1rem;display:block;margin:2px 0;line-height:1;}
+.rot-icon.cw{animation:rotspin .25s linear infinite;}
+.rot-icon.ccw{animation:rotspin .25s linear infinite reverse;}
+@keyframes rotspin{to{transform:rotate(360deg);}}
+.rot-rpm{font-family:'Rajdhani',sans-serif;font-size:.9rem;font-weight:700;color:var(--cyan);display:block;}
+/* Log */
+.log-box{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:3px;font-size:.6rem;}
+.log-box::-webkit-scrollbar{width:3px;}
+.log-box::-webkit-scrollbar-thumb{background:var(--border);}
+.le{display:flex;gap:7px;padding:3px 6px;border-left:2px solid transparent;border-radius:0 2px 2px 0;}
+.le.ok{border-color:var(--green);}
+.le.wn{border-color:var(--yellow);}
+.le.er{border-color:var(--red);}
+.le-t{color:var(--dim);min-width:42px;flex-shrink:0;}
+.le-m{color:var(--text);}
+/* Attitude */
+#att-canvas{border-radius:50%;border:1px solid var(--dim);}
+.att-wrap{display:flex;justify-content:center;margin-bottom:6px;}
+.att-vals{display:flex;justify-content:space-around;font-size:.6rem;}
+.att-vals .av{text-align:center;}
+.av-label{color:var(--dim);display:block;}
+.av-val{color:var(--cyan);font-family:'Rajdhani',sans-serif;font-size:.85rem;font-weight:600;}
+/* Controls */
+.ctrl-bar{height:52px;background:rgba(11,15,24,.97);border-top:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 14px;}
+.btn{font-family:'JetBrains Mono',monospace;font-size:.65rem;letter-spacing:.06em;padding:7px 14px;border:1px solid var(--dim);background:transparent;color:var(--text);cursor:pointer;border-radius:3px;transition:all .18s;text-transform:uppercase;}
+.btn:hover{border-color:var(--cyan);color:var(--cyan);background:rgba(0,212,255,.06);}
+.btn.b-arm{border-color:var(--green);color:var(--green);}
+.btn.b-arm:hover{background:rgba(0,255,136,.08);}
+.btn.b-arm.armed{border-color:var(--red);color:var(--red);}
+.btn.b-arm.armed:hover{background:rgba(255,51,85,.08);}
+.btn.b-blink{border-color:var(--yellow);color:var(--yellow);}
+.btn.b-blink:hover{background:rgba(255,204,0,.07);}
+.btn.b-blink:disabled{opacity:.35;cursor:not-allowed;}
+.ctrl-sep{width:1px;height:28px;background:var(--border);margin:0 4px;}
+.ctrl-right{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:.6rem;}
+.cr-item{display:flex;align-items:center;gap:5px;}
+.cr-dot{width:7px;height:7px;border-radius:50%;}
+.dot-green{background:var(--green);box-shadow:0 0 6px var(--green);}
+.dot-red{background:var(--red);box-shadow:0 0 6px var(--red);animation:pulse .9s infinite;}
+.dot-dim{background:var(--dim);}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+</style>
+</head>
+<body>
+<div class="hdr">
+  <div style="width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:pulse .9s infinite;"></div>
+  <div class="hdr-title">Aero-Neural BCI Simulator</div>
+  <div class="hdr-badge badge-live">EEG LIVE</div>
+  <div class="hdr-badge badge-armed" id="armed-badge">UAV ARMED</div>
+  <div class="hdr-right">
+    <div class="hdr-stat">DEVICE <span>MUSE 2</span></div>
+    <div class="hdr-stat">FS <span>256 Hz</span></div>
+    <div class="hdr-stat">FILTER <span>1–25 Hz</span></div>
+    <div class="hdr-stat">SESSION <span id="sess-time">00:00</span></div>
+  </div>
+</div>
+
+<div class="workspace">
+  <!-- LEFT COLUMN -->
+  <div class="col">
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Electrode Array</div>
+      <div class="elec-grid">
+        <div class="elec hot" id="e-af7"><div class="elec-name">AF7</div><div class="elec-val" id="v-af7">+0 µV</div><div class="elec-imp">Impedance: <span id="i-af7" style="color:var(--green)">4.2 kΩ</span></div><div class="elec-glow" id="g-af7" style="width:50%"></div></div>
+        <div class="elec hot" id="e-af8"><div class="elec-name">AF8</div><div class="elec-val" id="v-af8">+0 µV</div><div class="elec-imp">Impedance: <span id="i-af8" style="color:var(--green)">3.9 kΩ</span></div><div class="elec-glow" id="g-af8" style="width:50%"></div></div>
+        <div class="elec" id="e-tp9"><div class="elec-name">TP9</div><div class="elec-val" id="v-tp9">+0 µV</div><div class="elec-imp">Impedance: <span id="i-tp9" style="color:var(--yellow)">8.1 kΩ</span></div><div class="elec-glow" id="g-tp9" style="width:20%;background:var(--dim)"></div></div>
+        <div class="elec" id="e-tp10"><div class="elec-name">TP10</div><div class="elec-val" id="v-tp10">+0 µV</div><div class="elec-imp">Impedance: <span id="i-tp10" style="color:var(--yellow)">7.6 kΩ</span></div><div class="elec-glow" id="g-tp10" style="width:20%;background:var(--dim)"></div></div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Z-Score Normalization  <span style="font-size:.58rem;color:var(--dim);font-weight:400;">τ = 140 µV</span></div>
+      <div class="zscore-display">
+        <div class="zs-top">
+          <div class="zs-label">ROLLING Z-SCORE (256-sample window)</div>
+          <div class="zs-val normal" id="zs-val">0.0</div>
+        </div>
+        <div class="zs-track">
+          <div class="zs-fill" id="zs-fill" style="width:0%;background:var(--cyan);"></div>
+          <div class="zs-threshold" style="left:70%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Blink Detection Window</div>
+      <div class="blink-window">
+        <div class="bw-top">
+          <div class="bw-label">BLINK COUNT → COMMAND MAP</div>
+          <div class="bw-timer" id="bw-timer">—</div>
+        </div>
+        <div class="bw-dots">
+          <div class="bd" id="bd0" title="Bc=0: Hover">0</div>
+          <div class="bd" id="bd1" title="Bc=1: Ascend">1</div>
+          <div class="bd" id="bd2" title="Bc=2: Forward">2</div>
+          <div class="bd" id="bd3" title="Bc≥3: Yaw">3+</div>
+        </div>
+        <div class="bw-progress"><div class="bwp-fill" id="bwp-fill"></div></div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Finite State Machine</div>
+      <div class="fsm-list">
+        <div class="fsm-item active" id="fs0"><div class="fi-dot"></div><div class="fi-bc">Bc=0</div><div class="fi-cmd">S0 — Hover</div><div class="fi-action">T = mg/(cosφcosθ)</div></div>
+        <div class="fsm-item" id="fs1"><div class="fi-dot"></div><div class="fi-bc">Bc=1</div><div class="fi-cmd">S1 — Ascend</div><div class="fi-action">Td = Thover + ΔT</div></div>
+        <div class="fsm-item" id="fs2"><div class="fi-dot"></div><div class="fi-bc">Bc=2</div><div class="fi-cmd">S2 — Forward</div><div class="fi-action">Rear rotors ↑</div></div>
+        <div class="fsm-item" id="fs3"><div class="fi-dot"></div><div class="fi-bc">Bc≥3</div><div class="fi-cmd">S3 — Yaw</div><div class="fi-action">Differential torque</div></div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex:1;display:flex;flex-direction:column;">
+      <div class="pnl-hd">EEG Signal — AF7 / AF8</div>
+      <canvas id="eeg-canvas" height="90"></canvas>
+    </div>
+  </div>
+
+  <!-- CENTER COLUMN -->
+  <div class="col" style="background:var(--bg);">
+    <div class="drone-wrap" style="flex:1;">
+      <canvas id="drone-canvas"></canvas>
+      <div class="drone-hud" id="drone-hud-l">
+        ALT: <span id="h-alt">0.0</span> m<br>
+        VZ:  <span id="h-vz">0.0</span> m/s<br>
+        HDG: <span id="h-hdg">000</span>°<br>
+        VX:  <span id="h-vx">0.0</span> m/s
+      </div>
+      <div class="drone-hud-r" id="drone-hud-r">
+        SNR: <span id="h-snr">14.2</span> dB<br>
+        LAT: <span id="h-lat">---</span> ms<br>
+        ACC: <span id="h-acc">85.0</span>%<br>
+        CMD: <span id="h-cmd">HOVER</span>
+      </div>
+      <div class="drone-cmd-banner" id="cmd-banner">◈ DISARMED — Press ARM to begin</div>
+    </div>
+    <div class="pnl eeg-strip" style="height:120px;padding:8px 14px 10px;flex-shrink:0;">
+      <div class="pnl-hd" style="margin-bottom:4px;">Raw EEG + Filtered Signal (AF7)</div>
+      <canvas id="eeg2-canvas" style="width:100%;height:78px;display:block;border-radius:2px;"></canvas>
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN -->
+  <div class="col" style="overflow-y:auto;">
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Attitude Indicator</div>
+      <div class="att-wrap"><canvas id="att-canvas" width="100" height="100"></canvas></div>
+      <div class="att-vals">
+        <div class="av"><span class="av-label">ROLL φ</span><span class="av-val" id="av-roll">0.0°</span></div>
+        <div class="av"><span class="av-label">PITCH θ</span><span class="av-val" id="av-pitch">0.0°</span></div>
+        <div class="av"><span class="av-label">YAW ψ</span><span class="av-val" id="av-yaw">000°</span></div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Rotor Speeds</div>
+      <div class="rotor-grid">
+        <div class="rotor" id="r0"><span class="rot-label">FRONT-LEFT</span><span class="rot-icon cw" id="ri0">✦</span><span class="rot-rpm" id="rr0">0 RPM</span></div>
+        <div class="rotor" id="r1"><span class="rot-label">FRONT-RIGHT</span><span class="rot-icon ccw" id="ri1">✦</span><span class="rot-rpm" id="rr1">0 RPM</span></div>
+        <div class="rotor" id="r2"><span class="rot-label">REAR-LEFT</span><span class="rot-icon ccw" id="ri2">✦</span><span class="rot-rpm" id="rr2">0 RPM</span></div>
+        <div class="rotor" id="r3"><span class="rot-label">REAR-RIGHT</span><span class="rot-icon cw" id="ri3">✦</span><span class="rot-rpm" id="rr3">0 RPM</span></div>
+      </div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">Performance</div>
+      <div class="metric"><div class="metric-label">Command Accuracy</div><div class="metric-val" id="m-acc">85.0<span>%</span></div><div class="metric-bar"><div class="mb-fill" id="mf-acc" style="width:85%;background:var(--green);"></div></div></div>
+      <div class="metric"><div class="metric-label">End-to-End Latency</div><div class="metric-val" id="m-lat">—<span> ms</span></div><div class="metric-bar"><div class="mb-fill" id="mf-lat" style="width:55%;background:var(--yellow);"></div></div></div>
+      <div class="metric"><div class="metric-label">SNR (motor active)</div><div class="metric-val">14.2<span> dB</span></div><div class="metric-bar"><div class="mb-fill" style="width:71%;background:var(--cyan);"></div></div></div>
+    </div>
+
+    <div class="pnl" style="flex-shrink:0;">
+      <div class="pnl-hd">PID Controller</div>
+      <div style="display:flex;gap:6px;margin-bottom:8px;">
+        <div class="metric" style="flex:1;margin-bottom:0;"><div class="metric-label">Kp</div><div class="metric-val" style="font-size:1.2rem;">2.40</div></div>
+        <div class="metric" style="flex:1;margin-bottom:0;"><div class="metric-label">Ki</div><div class="metric-val" style="font-size:1.2rem;">0.80</div></div>
+        <div class="metric" style="flex:1;margin-bottom:0;"><div class="metric-label">Kd</div><div class="metric-val" style="font-size:1.2rem;">1.20</div></div>
+      </div>
+      <div style="font-size:.58rem;color:var(--dim);">MIMO PID · MPU6050 IMU · 400 Hz inner loop</div>
+    </div>
+
+    <div class="pnl" style="flex:1;display:flex;flex-direction:column;min-height:120px;">
+      <div class="pnl-hd">System Log</div>
+      <div class="log-box" id="log-box"></div>
+    </div>
+  </div>
+</div>
+
+<div class="ctrl-bar">
+  <button class="btn b-arm" id="btn-arm" onclick="toggleArm()">▶ ARM UAV</button>
+  <div class="ctrl-sep"></div>
+  <button class="btn b-blink" id="btn-blink" onclick="doBlinkSim()" disabled title="Simulate one eye-blink EOG event">👁 BLINK ×1</button>
+  <div class="ctrl-sep"></div>
+  <button class="btn" onclick="quickCmd(0)" id="qc0">S0 HOVER</button>
+  <button class="btn" onclick="quickCmd(1)" id="qc1">S1 ASCEND</button>
+  <button class="btn" onclick="quickCmd(2)" id="qc2">S2 FORWARD</button>
+  <button class="btn" onclick="quickCmd(3)" id="qc3">S3 YAW +90°</button>
+  <button class="btn" onclick="quickCmd(4)" id="qc4" style="border-color:var(--red);color:var(--red);">S4 LAND</button>
+  <div class="ctrl-right">
+    <div class="cr-item"><div class="cr-dot dot-green"></div><span style="color:var(--green);">EEG OK</span></div>
+    <div class="cr-item"><div class="cr-dot dot-dim" id="arm-dot"></div><span id="arm-lbl" style="color:var(--dim);">DISARMED</span></div>
+    <div class="cr-item"><div class="cr-dot dot-dim" id="udp-dot"></div><span id="udp-lbl" style="color:var(--dim);">UDP IDLE</span></div>
+  </div>
+</div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────
+const S = {
+  armed: false,
+  alt: 0, vz: 0,           // altitude m, vertical vel m/s
+  x: 0, vx: 0,             // horizontal
+  roll: 0, pitch: 0, yaw: 0,
+  tRoll:0, tPitch:0, tYaw:0, tAlt:0,
+  rpm: [0,0,0,0],
+  cmd: 'HOVER',
+  blinkCount: 0,
+  windowActive: false,
+  windowStart: 0,
+  refract: false,
+  eegRaw: [],
+  eegFilt: [],
+  phase: 0,
+  blinkEnergy: 0,
+  tick: 0,
+  sessStart: Date.now(),
+  nCmd:0, nOk:0,
+  lastLat: null,
+};
+const W=256, H=256; // eeg buffer length
+
+// ─── EEG Simulation ───────────────────────────────────────────────
+function eegSample() {
+  S.phase += 2*Math.PI*10/256; // ~10Hz alpha
+  const alpha = Math.sin(S.phase)*18;
+  const beta  = Math.sin(S.phase*2.3)*9;
+  const delta = Math.sin(S.phase*0.4)*14;
+  const noise = (Math.random()-.5)*22;
+  const blink = S.blinkEnergy > 0 ? S.blinkEnergy * 620 : 0;
+  S.blinkEnergy = Math.max(0, S.blinkEnergy - 0.07);
+  return alpha + beta + delta + noise + blink;
+}
+// Simple 1st order low-pass as filter proxy
+let filtState = 0;
+function filtSample(x) {
+  filtState = filtState*0.82 + x*0.18;
+  return filtState;
+}
+
+// ─── Canvases ─────────────────────────────────────────────────────
+const droneC = document.getElementById('drone-canvas');
+const dCtx   = droneC.getContext('2d');
+const eegC   = document.getElementById('eeg-canvas');
+const eCtx   = eegC.getContext('2d');
+const eeg2C  = document.getElementById('eeg2-canvas');
+const e2Ctx  = eeg2C.getContext('2d');
+const attC   = document.getElementById('att-canvas');
+const aCtx   = attC.getContext('2d');
+
+function resize() {
+  droneC.width  = droneC.offsetWidth;
+  droneC.height = droneC.offsetHeight;
+  eegC.width    = eegC.offsetWidth;
+  eegC.height   = eegC.offsetHeight || 90;
+  eeg2C.width   = eeg2C.offsetWidth;
+  eeg2C.height  = eeg2C.offsetHeight || 78;
+}
+window.addEventListener('resize', resize);
+setTimeout(resize, 60);
+
+// ─── Draw 3D Drone ────────────────────────────────────────────────
+let propA = 0;
+
+function drawDrone() {
+  const W = droneC.width, H = droneC.height;
+  dCtx.clearRect(0,0,W,H);
+
+  // Sky gradient
+  const sky = dCtx.createLinearGradient(0,0,0,H*0.72);
+  sky.addColorStop(0,'#050c18');
+  sky.addColorStop(1,'#0b1828');
+  dCtx.fillStyle = sky; dCtx.fillRect(0,0,W,H*0.72);
+
+  // Ground gradient
+  const gnd = dCtx.createLinearGradient(0,H*0.72,0,H);
+  gnd.addColorStop(0,'#050d0a');
+  gnd.addColorStop(1,'#030806');
+  dCtx.fillStyle = gnd; dCtx.fillRect(0,H*0.72,W,H*0.28);
+
+  // ── Perspective grid on ground ──
+  const hor = H*0.72;
+  const vanX = W/2, vanY = hor;
+  const nLines = 16, gridW = W*1.4;
+  dCtx.save();
+  dCtx.strokeStyle='rgba(0,212,255,0.07)'; dCtx.lineWidth=1;
+  for(let i=0;i<=nLines;i++){
+    const bx = -gridW/2 + (gridW/nLines)*i;
+    dCtx.beginPath(); dCtx.moveTo(vanX+bx*0.001, vanY); dCtx.lineTo(vanX+bx, H); dCtx.stroke();
+  }
+  const nH = 10;
+  for(let i=0;i<=nH;i++){
+    const t = i/nH;
+    const y = hor + t*(H-hor);
+    const xSpan = gridW * t;
+    dCtx.beginPath(); dCtx.moveTo(W/2-xSpan/2,y); dCtx.lineTo(W/2+xSpan/2,y); dCtx.stroke();
+  }
+  dCtx.restore();
+
+  // Horizon line
+  dCtx.beginPath();
+  dCtx.strokeStyle='rgba(0,212,255,0.18)';
+  dCtx.lineWidth=1;
+  dCtx.moveTo(0,hor); dCtx.lineTo(W,hor); dCtx.stroke();
+
+  if(!S.armed && S.alt < 0.1) {
+    // Draw idle drone on ground
+    drawDroneModel(W/2, hor-14, 0, 0, 0, false, 0);
+    dCtx.save();
+    dCtx.font='700 13px Rajdhani,sans-serif';
+    dCtx.fillStyle='rgba(0,212,255,0.5)';
+    dCtx.textAlign='center';
+    dCtx.fillText('DISARMED — ARM TO FLY', W/2, hor+28);
+    dCtx.restore();
+    return;
+  }
+
+  // Altitude → screen Y mapping
+  // Max visible alt ~5m, maps to top 70% of canvas
+  const maxAlt = 6;
+  const droneY = hor - (S.alt/maxAlt)*(hor*0.78);
+  const droneX = W/2 + S.x * (W*0.04);
+
+  // Scale with altitude (perspective: closer=bigger)
+  const scaleFactor = 1.0 - (S.alt/maxAlt)*0.35;
+
+  // Shadow on ground
+  const shadowA = Math.max(0, 0.55 - S.alt/maxAlt*0.5);
+  const shadowR = 60 * scaleFactor * shadowA * 2;
+  const shadowY = hor;
+  const sg = dCtx.createRadialGradient(droneX, shadowY, 0, droneX, shadowY, shadowR);
+  sg.addColorStop(0, `rgba(0,212,255,${shadowA*0.3})`);
+  sg.addColorStop(1, 'transparent');
+  dCtx.beginPath();
+  dCtx.ellipse(droneX, shadowY, shadowR, shadowR*0.3, 0, 0, Math.PI*2);
+  dCtx.fillStyle = sg; dCtx.fill();
+
+  // Altitude string (dashed vertical)
+  if(S.alt > 0.15) {
+    dCtx.save();
+    dCtx.setLineDash([4,8]);
+    dCtx.strokeStyle='rgba(0,212,255,0.2)';
+    dCtx.lineWidth=1;
+    dCtx.beginPath();
+    dCtx.moveTo(droneX, droneY + 20*scaleFactor);
+    dCtx.lineTo(droneX, shadowY);
+    dCtx.stroke();
+    dCtx.setLineDash([]);
+    // Altitude label
+    dCtx.font='12px JetBrains Mono';
+    dCtx.fillStyle='rgba(0,212,255,0.55)';
+    dCtx.textAlign='left';
+    dCtx.fillText(`${S.alt.toFixed(1)}m`, droneX+8, (droneY+shadowY)/2);
+    dCtx.restore();
+  }
+
+  drawDroneModel(droneX, droneY, S.roll, S.pitch, S.yaw, S.armed, scaleFactor);
+  drawHUDOverlay(W, H, hor);
+}
+
+function drawDroneModel(cx, cy, roll, pitch, yaw, powered, scale) {
+  // Isometric-style 3D quadcopter
+  dCtx.save();
+  dCtx.translate(cx, cy);
+  dCtx.rotate(yaw * Math.PI/180 * 0.5); // partial yaw visual
+
+  const s = scale * 1.0;
+  const armL = 52*s;
+  const armW = 4*s;
+
+  // Perspective skew for pitch/roll
+  dCtx.transform(1, pitch*0.004, roll*0.008, 1, 0, 0);
+
+  // ── Arms ──
+  const armAngles = [45, 135, 225, 315]; // deg
+  const armColors = powered
+    ? ['rgba(0,212,255,0.7)','rgba(0,212,255,0.7)','rgba(0,212,255,0.7)','rgba(0,212,255,0.7)']
+    : ['rgba(42,61,85,0.9)','rgba(42,61,85,0.9)','rgba(42,61,85,0.9)','rgba(42,61,85,0.9)'];
+
+  armAngles.forEach((deg,i) => {
+    const rad = deg * Math.PI/180;
+    const ex = Math.cos(rad)*armL, ey = Math.sin(rad)*armL*0.55; // 0.55 for 3D perspective
+    dCtx.save();
+    dCtx.strokeStyle = armColors[i];
+    dCtx.lineWidth = armW;
+    dCtx.lineCap = 'round';
+    dCtx.beginPath(); dCtx.moveTo(0,0); dCtx.lineTo(ex, ey); dCtx.stroke();
+    dCtx.restore();
+
+    // Motor mount
+    dCtx.save();
+    dCtx.translate(ex, ey);
+    dCtx.beginPath();
+    dCtx.arc(0,0, 8*s, 0, Math.PI*2);
+    dCtx.fillStyle = powered ? 'rgba(0,30,50,0.9)' : 'rgba(20,30,42,0.9)';
+    dCtx.fill();
+    dCtx.strokeStyle = powered ? 'rgba(0,212,255,0.6)' : 'rgba(42,61,85,0.8)';
+    dCtx.lineWidth = 1.5*s;
+    dCtx.stroke();
+
+    // ── Propeller ──
+    if(powered) {
+      const baseRPM = (S.rpm[i] || 0);
+      const spinA = propA * (i%2===0 ? 1 : -1);
+      const blurDisc = baseRPM / 9000;
+      // Blur disc (motion blur)
+      const pd = dCtx.createRadialGradient(0,0,0, 0,0, 28*s*blurDisc);
+      pd.addColorStop(0, `rgba(0,212,255,${blurDisc*0.25})`);
+      pd.addColorStop(1, 'transparent');
+      dCtx.beginPath();
+      dCtx.arc(0,0, 28*s*blurDisc, 0, Math.PI*2);
+      dCtx.fillStyle = pd; dCtx.fill();
+
+      // Actual blades
+      dCtx.save();
+      dCtx.rotate(spinA);
+      dCtx.globalAlpha = Math.max(0.2, 1-blurDisc*0.7);
+      [0, Math.PI].forEach(ba => {
+        dCtx.save();
+        dCtx.rotate(ba);
+        dCtx.beginPath();
+        dCtx.ellipse(16*s, 0, 16*s, 4*s, 0.15, 0, Math.PI*2);
+        dCtx.fillStyle = `rgba(0,212,255,0.8)`;
+        dCtx.fill();
+        dCtx.restore();
+      });
+      dCtx.restore();
+    }
+    dCtx.restore();
+  });
+
+  // ── Central body ──
+  // Bottom plate
+  dCtx.beginPath();
+  dCtx.ellipse(0, 6*s, 18*s, 10*s, 0, 0, Math.PI*2);
+  dCtx.fillStyle = powered ? 'rgba(0,20,35,0.95)' : 'rgba(10,16,26,0.95)';
+  dCtx.fill();
+  dCtx.strokeStyle = powered ? 'rgba(0,212,255,0.3)' : 'rgba(42,61,85,0.5)';
+  dCtx.lineWidth = 1*s;
+  dCtx.stroke();
+  // Top dome
+  dCtx.beginPath();
+  dCtx.ellipse(0, 0, 18*s, 10*s, 0, 0, Math.PI*2);
+  const bodyGrad = dCtx.createRadialGradient(-5*s,-4*s, 0, 0,0, 18*s);
+  bodyGrad.addColorStop(0, powered ? 'rgba(0,50,80,0.95)' : 'rgba(15,22,34,0.95)');
+  bodyGrad.addColorStop(1, powered ? 'rgba(0,20,35,0.95)' : 'rgba(8,13,22,0.95)');
+  dCtx.fillStyle = bodyGrad; dCtx.fill();
+  dCtx.strokeStyle = powered ? 'rgba(0,212,255,0.6)' : 'rgba(42,61,85,0.6)';
+  dCtx.lineWidth = 1.5*s;
+  dCtx.stroke();
+
+  // Status LED
+  if(powered) {
+    dCtx.beginPath();
+    dCtx.arc(0, 0, 4*s, 0, Math.PI*2);
+    dCtx.fillStyle = '#00ff88';
+    dCtx.shadowColor='#00ff88'; dCtx.shadowBlur=12;
+    dCtx.fill();
+    dCtx.shadowBlur=0;
+  }
+
+  // Landing legs
+  const legColor = powered ? 'rgba(0,150,180,0.5)' : 'rgba(42,61,85,0.7)';
+  [[-12*s, 14*s],[12*s, 14*s]].forEach(([lx,ly]) => {
+    dCtx.beginPath();
+    dCtx.moveTo(lx, 10*s); dCtx.lineTo(lx, ly);
+    dCtx.moveTo(lx-8*s, ly); dCtx.lineTo(lx+8*s, ly);
+    dCtx.strokeStyle = legColor; dCtx.lineWidth = 2*s; dCtx.stroke();
+  });
+
+  dCtx.restore();
+}
+
+function drawHUDOverlay(W, H, hor) {
+  // Compass rose
+  const cx = W-60, cy = 52;
+  dCtx.save();
+  dCtx.beginPath(); dCtx.arc(cx,cy,26,0,Math.PI*2);
+  dCtx.strokeStyle='rgba(0,212,255,0.3)'; dCtx.lineWidth=1; dCtx.stroke();
+  dCtx.font='9px JetBrains Mono';
+  dCtx.fillStyle='rgba(0,212,255,0.6)'; dCtx.textAlign='center';
+  const dirs=[['N',0],['E',90],['S',180],['W',270]];
+  dirs.forEach(([l,d])=>{
+    const a=(d-S.yaw)*Math.PI/180;
+    dCtx.fillText(l, cx+Math.sin(a)*20, cy-Math.cos(a)*20+4);
+  });
+  // Heading arrow
+  const ha = (0-S.yaw)*Math.PI/180;
+  dCtx.beginPath();
+  dCtx.moveTo(cx+Math.sin(ha)*12, cy-Math.cos(ha)*12);
+  dCtx.lineTo(cx-Math.sin(ha)*10, cy+Math.cos(ha)*10);
+  dCtx.strokeStyle='rgba(255,51,85,0.8)'; dCtx.lineWidth=1.5; dCtx.stroke();
+  // Center dot
+  dCtx.beginPath(); dCtx.arc(cx,cy,3,0,Math.PI*2);
+  dCtx.fillStyle='rgba(0,212,255,0.8)'; dCtx.fill();
+  dCtx.restore();
+
+  // Altitude bar (left side)
+  const barX=22, barTop=H*0.12, barBot=hor*0.92, barH=barBot-barTop;
+  dCtx.save();
+  dCtx.strokeStyle='rgba(0,212,255,0.15)'; dCtx.lineWidth=1;
+  dCtx.strokeRect(barX, barTop, 14, barH);
+  const fillH = (S.alt/6)*barH;
+  const barGrad = dCtx.createLinearGradient(0,barBot,0,barTop);
+  barGrad.addColorStop(0,'rgba(0,255,136,0.4)');
+  barGrad.addColorStop(1,'rgba(0,212,255,0.7)');
+  dCtx.fillStyle=barGrad;
+  dCtx.fillRect(barX, barBot-fillH, 14, fillH);
+  dCtx.font='9px JetBrains Mono'; dCtx.fillStyle='rgba(0,212,255,0.6)'; dCtx.textAlign='center';
+  for(let m=0;m<=6;m++) {
+    const ty=barBot-(m/6)*barH;
+    dCtx.fillText(m, barX+7, ty+3);
+  }
+  dCtx.fillStyle='rgba(0,212,255,0.4)'; dCtx.font='8px JetBrains Mono';
+  dCtx.fillText('m', barX+7, barTop-4);
+  dCtx.restore();
+}
+
+// ─── EEG Draw ─────────────────────────────────────────────────────
+function drawEEG1() {
+  const w=eegC.width, h=eegC.height;
+  eCtx.fillStyle='rgba(4,7,14,0.95)'; eCtx.fillRect(0,0,w,h);
+  const buf=S.eegFilt;
+  if(buf.length<2) return;
+  const n=Math.min(buf.length,w);
+  const mid=h/2, amp=h/2.4;
+  // AF7 (cyan)
+  eCtx.beginPath();
+  for(let i=0;i<n;i++){
+    const x=(i/n)*w;
+    const y=mid-buf[buf.length-n+i]/700*amp;
+    i===0?eCtx.moveTo(x,y):eCtx.lineTo(x,y);
+  }
+  eCtx.strokeStyle='rgba(0,212,255,0.85)'; eCtx.lineWidth=1.5;
+  eCtx.shadowColor='rgba(0,212,255,0.5)'; eCtx.shadowBlur=5;
+  eCtx.stroke(); eCtx.shadowBlur=0;
+  // Threshold line
+  const ty=mid-(140/700)*amp;
+  eCtx.setLineDash([5,7]);
+  eCtx.beginPath(); eCtx.moveTo(0,ty); eCtx.lineTo(w,ty);
+  eCtx.strokeStyle='rgba(255,51,85,0.5)'; eCtx.lineWidth=1;
+  eCtx.stroke(); eCtx.setLineDash([]);
+  // Label
+  eCtx.font='9px JetBrains Mono'; eCtx.fillStyle='rgba(255,51,85,0.6)';
+  eCtx.fillText('τ=140µV', w-52, ty-3);
+}
+
+function drawEEG2() {
+  const w=eeg2C.width, h=eeg2C.height;
+  e2Ctx.fillStyle='rgba(4,7,14,0.95)'; e2Ctx.fillRect(0,0,w,h);
+  const raw=S.eegRaw, filt=S.eegFilt;
+  const n=Math.min(raw.length,w);
+  if(n<2) return;
+  const mid=h/2, amp=h/2.3;
+  // Raw (dim)
+  e2Ctx.beginPath();
+  for(let i=0;i<n;i++){
+    const x=(i/n)*w;
+    const y=mid-raw[raw.length-n+i]/800*amp;
+    i===0?e2Ctx.moveTo(x,y):e2Ctx.lineTo(x,y);
+  }
+  e2Ctx.strokeStyle='rgba(42,100,130,0.5)'; e2Ctx.lineWidth=1; e2Ctx.stroke();
+  // Filtered (bright)
+  e2Ctx.beginPath();
+  for(let i=0;i<n;i++){
+    const x=(i/n)*w;
+    const y=mid-filt[filt.length-n+i]/800*amp;
+    i===0?e2Ctx.moveTo(x,y):e2Ctx.lineTo(x,y);
+  }
+  e2Ctx.strokeStyle='rgba(0,255,136,0.85)'; e2Ctx.lineWidth=1.5;
+  e2Ctx.shadowColor='rgba(0,255,136,0.4)'; e2Ctx.shadowBlur=4;
+  e2Ctx.stroke(); e2Ctx.shadowBlur=0;
+  // Legend
+  e2Ctx.font='9px JetBrains Mono';
+  e2Ctx.fillStyle='rgba(42,100,130,0.8)'; e2Ctx.fillText('RAW', 6, 12);
+  e2Ctx.fillStyle='rgba(0,255,136,0.8)'; e2Ctx.fillText('FILTERED 1–25Hz', 38, 12);
+}
+
+// ─── Attitude Indicator ───────────────────────────────────────────
+function drawAttitude() {
+  const w=attC.width, h=attC.height, cx=w/2, cy=h/2, r=w/2-2;
+  aCtx.clearRect(0,0,w,h);
+  aCtx.save();
+  aCtx.beginPath(); aCtx.arc(cx,cy,r,0,Math.PI*2); aCtx.clip();
+  aCtx.save();
+  aCtx.translate(cx,cy);
+  aCtx.rotate(S.roll*Math.PI/180);
+  const pOff = S.pitch*0.9;
+  aCtx.fillStyle='#061220'; aCtx.fillRect(-r,-r,r*2,r+pOff);
+  const gnd=aCtx.createLinearGradient(0,pOff,0,r);
+  gnd.addColorStop(0,'#052010'); gnd.addColorStop(1,'#031508');
+  aCtx.fillStyle=gnd; aCtx.fillRect(-r,pOff,r*2,r*2);
+  aCtx.strokeStyle='rgba(0,212,255,0.9)'; aCtx.lineWidth=1.5;
+  aCtx.beginPath(); aCtx.moveTo(-r,pOff); aCtx.lineTo(r,pOff); aCtx.stroke();
+  // Pitch lines
+  for(let p=-30;p<=30;p+=10){
+    if(p===0) continue;
+    const ly=pOff+p*0.9;
+    aCtx.beginPath();
+    aCtx.moveTo(-12,ly); aCtx.lineTo(12,ly);
+    aCtx.strokeStyle='rgba(255,255,255,0.3)'; aCtx.lineWidth=0.8; aCtx.stroke();
+  }
+  aCtx.restore();
+  // Fixed crosshair
+  aCtx.strokeStyle='rgba(255,220,0,0.9)'; aCtx.lineWidth=1.5;
+  aCtx.beginPath(); aCtx.moveTo(cx-18,cy); aCtx.lineTo(cx-7,cy); aCtx.stroke();
+  aCtx.beginPath(); aCtx.moveTo(cx+7,cy); aCtx.lineTo(cx+18,cy); aCtx.stroke();
+  aCtx.beginPath(); aCtx.moveTo(cx,cy-6); aCtx.lineTo(cx,cy-2); aCtx.stroke();
+  aCtx.restore();
+  aCtx.beginPath(); aCtx.arc(cx,cy,r,0,Math.PI*2);
+  aCtx.strokeStyle='rgba(0,212,255,0.3)'; aCtx.lineWidth=1.5; aCtx.stroke();
+}
+
+// ─── Blink Logic ──────────────────────────────────────────────────
+function doBlinkSim() {
+  if(!S.armed) { addLog('UAV not armed', 'wn'); return; }
+  if(S.refract) return;
+  S.refract = true;
+  S.blinkEnergy = 1.0; // inject large EOG transient
+  if(!S.windowActive) {
+    S.windowActive = true;
+    S.windowStart = Date.now();
+    S.blinkCount = 0;
+    addLog('4.0s command window OPEN', 'wn');
+  }
+  S.blinkCount = Math.min(S.blinkCount+1, 3);
+  updateBlinkDots();
+  addLog(`EOG blink detected  Z>τ  Bc=${S.blinkCount}`, 'ok');
+  flashUDP();
+  setTimeout(()=>{ S.refract=false; }, 160);
+}
+
+function quickCmd(n) {
+  if(!S.armed && n!==0) { addLog('ARM first', 'wn'); return; }
+  if(!S.armed) return;
+  S.blinkCount = n; updateBlinkDots();
+  dispatchCmd(n);
+}
+
+function dispatchCmd(n) {
+  S.nCmd++;
+  const lat = 270+Math.random()*60;
+  S.lastLat = lat;
+  document.getElementById('m-lat').innerHTML = `${Math.round(lat)}<span> ms</span>`;
+  document.getElementById('mf-lat').style.width=(lat/500*100)+'%';
+  const cmds = ['HOVER','ASCEND','FORWARD','YAW +90°','LAND'];
+  S.cmd = cmds[Math.min(n,4)];
+  document.getElementById('h-cmd').textContent = S.cmd;
+  document.getElementById('cmd-banner').textContent = `◈  COMMAND: ${S.cmd}`;
+  // Physics targets
+  if(n===0){ /* hover */ }
+  else if(n===1){ S.tAlt = Math.min(S.tAlt+1.5, 5.5); }
+  else if(n===2){ S.tPitch=16; setTimeout(()=>{S.tPitch=0;},1800); S.vx+=0.6; }
+  else if(n===3){ S.tYaw=(S.tYaw+90)%360; }
+  else if(n===4){ S.tAlt=0; S.tPitch=0; S.vx=0; }
+  // FSM
+  ['fs0','fs1','fs2','fs3'].forEach((id,i)=>{
+    document.getElementById(id).classList.toggle('active', i===Math.min(n,3));
+  });
+  S.nOk++;
+  const acc=(S.nOk/S.nCmd*100).toFixed(1);
+  document.getElementById('m-acc').innerHTML=`${acc}<span>%</span>`;
+  document.getElementById('mf-acc').style.width=acc+'%';
+  addLog(`FSM→${S.cmd}  UDP:8888  Δt=${Math.round(lat)}ms`, 'ok');
+  flashUDP();
+}
+
+function flashUDP() {
+  const dot=document.getElementById('udp-dot'), lbl=document.getElementById('udp-lbl');
+  dot.className='cr-dot dot-green'; lbl.style.color='var(--green)'; lbl.textContent='UDP TX';
+  setTimeout(()=>{ dot.className='cr-dot dot-dim'; lbl.style.color='var(--dim)'; lbl.textContent='UDP IDLE'; },400);
+}
+
+function updateBlinkDots() {
+  for(let i=0;i<4;i++){
+    const d=document.getElementById(`bd${i}`);
+    d.classList.toggle('active', i<S.blinkCount || (i===3&&S.blinkCount>=3));
+    d.classList.toggle('pending', S.windowActive && i===S.blinkCount);
+  }
+}
+
+// ─── ARM / DISARM ─────────────────────────────────────────────────
+function toggleArm() {
+  S.armed = !S.armed;
+  const btn=document.getElementById('btn-arm');
+  const dot=document.getElementById('arm-dot'), lbl=document.getElementById('arm-lbl');
+  const blink=document.getElementById('btn-blink');
+  const badge=document.getElementById('armed-badge');
+  if(S.armed){
+    btn.textContent='■ DISARM'; btn.classList.add('armed');
+    dot.className='cr-dot dot-red'; lbl.textContent='ARMED'; lbl.style.color='var(--red)';
+    badge.classList.add('show');
+    blink.disabled=false;
+    S.tAlt=1.2; // auto take-off
+    addLog('ARMED — Auto-takeoff initiated', 'ok');
+    addLog('Rotors spooling up…', 'wn');
+    document.getElementById('cmd-banner').textContent='◈  ARMED — Use BLINK or command buttons';
+  } else {
+    btn.textContent='▶ ARM UAV'; btn.classList.remove('armed');
+    dot.className='cr-dot dot-dim'; lbl.textContent='DISARMED'; lbl.style.color='var(--dim)';
+    badge.classList.remove('show');
+    blink.disabled=true;
+    S.tAlt=0; S.tPitch=0; S.vx=0; S.tYaw=S.yaw;
+    S.windowActive=false; S.blinkCount=0; updateBlinkDots();
+    addLog('DISARMED — AutoLand triggered (500ms watchdog)', 'wn');
+    document.getElementById('cmd-banner').textContent='◈  DISARMED — Press ARM to begin';
+  }
+}
+
+// ─── Logging ──────────────────────────────────────────────────────
+function addLog(msg, type='ok') {
+  const box=document.getElementById('log-box');
+  const el=document.createElement('div'); el.className=`le ${type}`;
+  const t=Date.now()-S.sessStart;
+  const mm=String(Math.floor(t/60000)).padStart(2,'0');
+  const ss=String(Math.floor(t/1000)%60).padStart(2,'0');
+  el.innerHTML=`<span class="le-t">${mm}:${ss}</span><span class="le-m">${msg}</span>`;
+  box.insertBefore(el,box.firstChild);
+  while(box.children.length>25) box.removeChild(box.lastChild);
+}
+
+// ─── Physics Update ───────────────────────────────────────────────
+function updatePhysics(dt) {
+  if(!S.armed) {
+    // Landing
+    S.alt = Math.max(0, S.alt - 2.5*dt);
+    S.vz = S.alt>0 ? -2.5 : 0;
+    S.x *= 0.92;
+    S.roll *= 0.88;
+    S.pitch *= 0.88;
+    S.rpm = S.rpm.map(r=>Math.max(0,r-1500*dt));
+    return;
+  }
+  // Altitude PID
+  const eAlt = S.tAlt - S.alt;
+  S.vz += eAlt*3.5*dt - S.vz*1.8*dt;
+  S.alt = Math.max(0, S.alt + S.vz*dt);
+
+  // Pitch PID
+  const ePitch = S.tPitch - S.pitch;
+  S.pitch += ePitch*4.0*dt;
+
+  // Roll oscillation (turbulence)
+  S.roll = S.pitch*0.15 + Math.sin(S.tick*0.07)*2.5 + (Math.random()-.5)*0.5;
+
+  // Horizontal from pitch
+  S.vx += S.pitch*0.04*dt - S.vx*0.35*dt;
+  S.x = Math.max(-8, Math.min(8, S.x + S.vx*dt));
+
+  // Yaw
+  const dYaw = ((S.tYaw - S.yaw + 540)%360 - 180);
+  S.yaw += dYaw*2.5*dt;
+
+  // Rotor speeds
+  const base = 4500 + S.vz*800;
+  S.rpm[0] = Math.max(0, base + S.pitch*20 - S.roll*15 + (Math.random()-.5)*100);
+  S.rpm[1] = Math.max(0, base - S.pitch*20 + S.roll*15 + (Math.random()-.5)*100);
+  S.rpm[2] = Math.max(0, base + S.pitch*20 + S.roll*15 + (Math.random()-.5)*100);
+  S.rpm[3] = Math.max(0, base - S.pitch*20 - S.roll*15 + (Math.random()-.5)*100);
+}
+
+// ─── Update UI ────────────────────────────────────────────────────
+function updateUI() {
+  // Electrode vals
+  const raw=S.eegRaw, filt=S.eegFilt;
+  const last=raw.length>0?raw[raw.length-1]:0;
+  const lastF=filt.length>0?filt[filt.length-1]:0;
+  const sgn=v=>(v>=0?'+':'')+v.toFixed(0);
+  document.getElementById('v-af7').textContent=sgn(last)+' µV';
+  document.getElementById('v-af8').textContent=sgn(last*0.93+( Math.random()-.5)*15)+' µV';
+  document.getElementById('v-tp9').textContent=sgn((Math.random()-.5)*20)+' µV';
+  document.getElementById('v-tp10').textContent=sgn((Math.random()-.5)*18)+' µV';
+  const barPct=Math.min(100,Math.abs(last)/6);
+  document.getElementById('g-af7').style.width=barPct+'%';
+  document.getElementById('g-af8').style.width=(barPct*0.9)+'%';
+
+  // Z-score
+  const win=filt.slice(-64);
+  const mu=win.reduce((a,b)=>a+b,0)/win.length||0;
+  const sig=Math.sqrt(win.reduce((a,b)=>a+(b-mu)**2,0)/win.length)||1;
+  const z=Math.abs((lastF-mu)/sig)*12+Math.random()*3;
+  const zEl=document.getElementById('zs-val');
+  zEl.textContent=z.toFixed(1);
+  const pct=Math.min(100,z/200*100);
+  const fill=document.getElementById('zs-fill');
+  fill.style.width=pct+'%';
+  if(z>140){ zEl.className='zs-val trig'; fill.style.background='var(--red)'; }
+  else if(z>80){ zEl.className='zs-val warn'; fill.style.background='var(--yellow)'; }
+  else { zEl.className='zs-val normal'; fill.style.background='var(--cyan)'; }
+
+  // Blink window countdown
+  if(S.windowActive){
+    const rem=Math.max(0,4.0-(Date.now()-S.windowStart)/1000);
+    document.getElementById('bw-timer').textContent=rem.toFixed(1)+'s';
+    document.getElementById('bwp-fill').style.width=((4-rem)/4*100)+'%';
+    if(rem<=0){
+      dispatchCmd(S.blinkCount);
+      S.windowActive=false; S.blinkCount=0; updateBlinkDots();
+      document.getElementById('bw-timer').textContent='—';
+      document.getElementById('bwp-fill').style.width='0%';
+    }
+  } else {
+    document.getElementById('bw-timer').textContent='—';
+    document.getElementById('bwp-fill').style.width='0%';
+  }
+
+  // Rotor display
+  const spinning=S.armed && S.alt>0.05;
+  for(let i=0;i<4;i++){
+    document.getElementById(`rr${i}`).textContent=Math.round(S.rpm[i])+' RPM';
+    const ri=document.getElementById(`ri${i}`);
+    ri.className='rot-icon '+(i%2===0?'cw':'ccw');
+    if(!spinning){ ri.style.animationDuration='9999s'; }
+    else { const dur=Math.max(0.1,0.5/(S.rpm[i]/9000+0.01)); ri.style.animationDuration=dur+'s'; }
+    document.getElementById(`r${i}`).classList.toggle('spin', spinning);
+  }
+
+  // HUD
+  document.getElementById('h-alt').textContent=S.alt.toFixed(2);
+  document.getElementById('h-vz').textContent=(S.vz>=0?'+':'')+S.vz.toFixed(2);
+  document.getElementById('h-hdg').textContent=String(Math.round(((S.yaw%360)+360)%360)).padStart(3,'0');
+  document.getElementById('h-vx').textContent=(S.vx>=0?'+':'')+S.vx.toFixed(2);
+  document.getElementById('h-snr').textContent=(14.2+( Math.random()-.5)*0.4).toFixed(1);
+  document.getElementById('h-lat').textContent=S.lastLat?Math.round(S.lastLat+( Math.random()-.5)*10):'---';
+  document.getElementById('av-roll').textContent=S.roll.toFixed(1)+'°';
+  document.getElementById('av-pitch').textContent=S.pitch.toFixed(1)+'°';
+  document.getElementById('av-yaw').textContent=String(Math.round(((S.yaw%360)+360)%360)).padStart(3,'0')+'°';
+
+  // Session time
+  const el=Date.now()-S.sessStart;
+  document.getElementById('sess-time').textContent=
+    String(Math.floor(el/60000)).padStart(2,'0')+':'+String(Math.floor(el/1000)%60).padStart(2,'0');
+}
+
+// ─── Main Loop ────────────────────────────────────────────────────
+let last=performance.now();
+function loop(now) {
+  const dt=Math.min((now-last)/1000, 0.05); last=now;
+  S.tick++;
+
+  // EEG
+  const rv=eegSample();
+  S.eegRaw.push(rv);
+  S.eegFilt.push(filtSample(rv));
+  if(S.eegRaw.length>600){ S.eegRaw.shift(); S.eegFilt.shift(); }
+
+  // Propeller animation
+  if(S.armed) propA += 0.32;
+
+  updatePhysics(dt);
+  updateUI();
+  drawDrone();
+  drawEEG1();
+  drawEEG2();
+  drawAttitude();
+
+  requestAnimationFrame(loop);
+}
+
+// ─── Init ─────────────────────────────────────────────────────────
+addLog('Aero-Neural BCI Simulator initialized', 'ok');
+addLog('LSL stream active — MUSE 2 @ 256 Hz', 'ok');
+addLog('Butterworth 5th-order filter online — 1–25 Hz', 'ok');
+addLog('Z-score normalizer ready — window=256 samples', 'ok');
+addLog('UDP/IP link ready — port 8888', 'wn');
+addLog('⚠ UAV DISARMED — press ARM to begin', 'wn');
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
