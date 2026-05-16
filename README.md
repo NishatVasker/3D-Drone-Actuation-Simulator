@@ -2,7 +2,11 @@
 
 This repository contains the interactive, real-time cyber-physical simulator demonstrating the Aero-Neural BCI framework. The system translates stochastic prefrontal EEG/EOG potentials into discrete semantic commands to actuate a 6-Degrees-of-Freedom (6-DOF) quadcopter UAV while running a high-frequency (400 Hz) inner stability loop.
 
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/19661f06-3420-4afe-9858-55cac3970d28" />
+
+
 ## 🚀 Live Demo
+https://magnificent-capybara-721146.netlify.app/
 
 ## 🛠️ Cyber-Physical Architecture
 
